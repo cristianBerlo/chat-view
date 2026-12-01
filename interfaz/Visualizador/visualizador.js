@@ -333,7 +333,8 @@ async function CargarMensajesFront(path, limit){
                 const edit = ArrayJSON[index].edit;
                 let next = false;
                 let index_date=0;
-                while (!next && index_date<window.fechas.length) {
+
+                                while (!next && index_date<window.fechas.length) {
                     if (toMs(ArrayJSON[index].Fecha) >= toMs(window.fechas[index_date].start) && toMs(ArrayJSON[index].Fecha) <= toMs(window.fechas[index_date].end)) {
                         if (toMs(ArrayJSON[index].Fecha) > prev_date) {
                             if (!flag_date[index_date]) {
@@ -418,7 +419,9 @@ btnAgregar.addEventListener("click",() =>{
 // funcion para selecciona y parsear un txt o archivo comprimido.
 async function open_file() {
     const result = await callBackPromise('open_file');
-    let ArrayParaNombres = result.json;
+  let ArrayParaNombres = result.json;
+  console.log(ArrayParaNombres);
+  
     ArrayNameyText = [];
     nombres=[];
     console.log("nombre "+nombres + "array "+ ArrayNameyText);
@@ -430,11 +433,9 @@ async function open_file() {
     CargarNombresFront(nombres);
     nombreSeleccionado = nombres[0];
       recargarMensajes(100);
-          const editor= document.getElementById("textEditor");
-        editor.value = "";
-        result.txt.forEach((line)=>{
-        editor.value +=  line;
-    });
+      const editor = document.getElementById("textEditor");
+        editor.value = result.txt.join("\n");
+
 }
 
 async function save_txt(){
