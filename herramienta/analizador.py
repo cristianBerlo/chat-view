@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox,
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWebChannel import QWebChannel
 from PyQt6.QtGui import QKeySequence, QShortcut
+from types import TracebackType
 
 
 def parse_file(file_org,lexer_class=chatWhatsappLexer, parser_class=chatWhatsappParser, visitor_class=chatWhatsappParserVisitor):
@@ -59,15 +60,27 @@ def hashFiles(files,base, org,algorithm='sha256'):
     return  hashes
 
 
-def date_comp(date, dates, format='%d/%m/%y'):
-    if isinstance(date, str):
-        f_target = datetime.strptime(date, format)
-    else:
-        f_target = date
+def date_comp(date, dates, formats=("%d/%m/%Y", "%d/%m/%y")):
+    def parse_one(val):
+        if isinstance(val, datetime):
+            return val
+        if not isinstance(val, str) or not val.strip():
+            raise ValueError(f"Fecha inválida: {val!r}")
+
+        clean_val = val.strip()
+        for fmt in formats:
+            try:
+                return datetime.strptime(clean_val, fmt)
+            except ValueError:
+                continue
+
+        raise ValueError(f"No se pudo parsear la fecha {val!r} con {formats}")
+
+    f_target = parse_one(date)
 
     for d in dates:
-        f_start = datetime.strptime(d['start'], format)
-        f_end = datetime.strptime(d['end'], format)
+        f_start = parse_one(d["start"])
+        f_end = parse_one(d["end"])
         if f_start <= f_target <= f_end:
             return True
 
@@ -111,6 +124,46 @@ def create_zip(selection, directory_path=None, file=None):
         if file:
             zipf.write(file, file.name)
 
+def exp_hook(parent: QWidget | None = None) -> None:
+    handling = False
+
+    def excepthook(
+        exc_type: type[BaseException],
+        exc_value: BaseException,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        nonlocal handling
+
+        sys.__excepthook__(exc_type, exc_value, exc_tb)
+
+        if handling:
+            return
+
+        app = QApplication.instance()
+        if app is None:
+            return
+
+        handling = True
+        try:
+            msg = QMessageBox(parent)
+            msg.setIcon(QMessageBox.Icon.Critical)
+            msg.setWindowTitle("Unhandled Exception")
+            msg.setText(f"{exc_type.__name__}: {exc_value}")
+            msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+
+            try:
+                tb_text = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
+                msg.setDetailedText(tb_text)
+            except Exception as fmt_err:
+                msg.setInformativeText(f"(Traceback unavailable: {type(fmt_err).__name__}: {fmt_err})")
+
+            msg.exec()
+        except Exception as popup_err:
+            print(f"Exception hook failed to show popup: {popup_err}", file=sys.stderr)
+        finally:
+            handling = False
+
+    sys.excepthook = excepthook
 
 class Api(QObject):
     def __init__(self, main_window):
@@ -282,8 +335,8 @@ class Api(QObject):
 
     @pyqtSlot('QVariant', str)
     def export_chat(self, dates,html,lexer_class=chatWhatsappLexer, parser_class=chatWhatsappParser, visitor_class=chatWhatsappParserVisitor):
-
-        file = antlr4.FileStream(self.selected_chat, encoding='utf-8')
+        res = parse_file(self.selected_chat)
+        json = res.get("json", [])
         json = res.get("json", [])
         kfile = []
         # cuando voy a generar parseo nuevamente el file, lo hago para poder generar el json y txt podados.
@@ -368,15 +421,15 @@ class MainWindow(QMainWindow):
         self.channel.registerObject("bridge", self.api)
         self.browser.page().setWebChannel(self.channel)
 
-        #declaro analizador web
+        #configuracion de la terminal web
         self.inspector_window = QMainWindow(self)
         self.inspector_window.setWindowTitle("Consola / Inspector Web")
         self.inspector_window.resize(800, 600)
         self.inspector_view = QWebEngineView()
         self.inspector_window.setCentralWidget(self.inspector_view)
         self.browser.page().setDevToolsPage(self.inspector_view.page())
-        self.shortcut = QShortcut(QKeySequence("F12"), self)
-        self.shortcut.activated.connect(self.inspector_window.show)
+        self.inspector_shortcut = QShortcut(QKeySequence("F12"), self)
+        self.inspector_shortcut.activated.connect(self.inspector_window.show)
 
         self.browser.setUrl(QUrl("http://127.0.0.1:5000/"))
 
@@ -386,4 +439,5 @@ if __name__ == '__main__':
     app = QApplication(sys.argv)
     window = MainWindow()
     window.show()
+    exp_hook(window)
     sys.exit(app.exec())
